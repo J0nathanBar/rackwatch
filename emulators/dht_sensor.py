@@ -61,7 +61,7 @@ class DhtSensor(EmulatorWindow):
             button = QPushButton(mode, checkable=True, checked=mode == NORMAL)
             self.mode_buttons.addButton(button)
             buttons.addWidget(button)
-        self.mode_buttons.buttonClicked.connect(self.change_mode)
+        self.mode_buttons.buttonToggled.connect(self.change_mode)
         self.body.addLayout(buttons)
 
         self.refresh()
@@ -69,8 +69,9 @@ class DhtSensor(EmulatorWindow):
         self.timer.timeout.connect(self.tick)
         self.timer.start(int(config.SENSOR_INTERVAL * 1000))
 
-    def change_mode(self, button: QPushButton) -> None:
-        self.mode = button.text()
+    def change_mode(self, button: QPushButton, checked: bool) -> None:
+        if checked:
+            self.mode = button.text()
 
     def handle_message(self, topic: str, payload: Any, retained: bool) -> None:
         if isinstance(payload, dict) and payload.get("state") in ("ON", "OFF"):

@@ -175,7 +175,8 @@ class Dashboard(QMainWindow):
     def __init__(self):
         super().__init__()
         self.setWindowTitle("RackWatch Dashboard")
-        self.resize(1280, 860)
+        screen = QApplication.primaryScreen().availableSize()
+        self.resize(min(1280, screen.width() - 40), min(860, screen.height() - 60))  # room for the title bar
         self.device_states: dict[str, str] = {}
         self.temps: dict[str, deque[tuple[float, float]]] = {rack: deque() for rack in config.RACKS}
 
