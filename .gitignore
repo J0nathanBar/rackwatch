@@ -1,0 +1,9 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Created at runtime
+database/*.db
+database/*.db-wal
+database/*.db-shm
