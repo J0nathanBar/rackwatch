@@ -1,5 +1,6 @@
 """All RackWatch constants: broker, topics, racks, thresholds and timings."""
 from pathlib import Path
+from typing import NamedTuple
 
 # --- Broker -----------------------------------------------------------------
 BROKER_HOST = "localhost"  # public alternative: "broker.hivemq.com"
@@ -81,6 +82,16 @@ def topic_ack() -> str:
     return f"{TOPIC_PREFIX}/alerts/ack"
 
 
+def topic_settings_set() -> str:
+    """New limits, sent by the dashboard."""
+    return f"{TOPIC_PREFIX}/settings/set"
+
+
+def topic_settings_current() -> str:
+    """The limits in use, published by the data manager."""
+    return f"{TOPIC_PREFIX}/settings/current"
+
+
 def topic_device_status(device_id: str) -> str:
     return f"{TOPIC_PREFIX}/devices/{device_id}/status"
 
@@ -106,19 +117,20 @@ SETPOINT_STEP = 0.5
 SETTLE_MS = 300  # a dial or slider publishes after being still this long
 
 # --- Rules ------------------------------------------------------------------
+# The *_GAP values are the hysteresis: how far a value must go back for an alert to clear
 WARNING_MARGIN = 2.0  # temp_warning: above setpoint - 2, until below setpoint - 3
-WARNING_CLEAR_MARGIN = 3.0
-ALARM_CLEAR_MARGIN = 1.0  # temp_alarm: above setpoint, until below setpoint - 1
+WARNING_GAP = 1.0
+ALARM_GAP = 1.0  # temp_alarm: above setpoint, until below setpoint - 1
 
 RATE_WINDOW_SECS = 60
 RATE_LIMIT = 2.0  # degrees C of rise within the window
-RATE_CLEAR = 1.0
+RATE_CLEAR_FACTOR = 0.5  # clears below half the limit
 
 HUM_LOW, HUM_HIGH = 20.0, 60.0
-HUM_CLEAR_LOW, HUM_CLEAR_HIGH = 22.0, 58.0
+HUM_GAP = 2.0  # clears within 22-58
 
 POWER_WARN_W = 1200
-POWER_CLEAR_W = 1100
+POWER_GAP_W = 100  # clears below 1100
 
 NO_DATA_SECS = 3 * SENSOR_INTERVAL
 PERIODIC_TYPES = ("dht", "power", "leak")  # device types that must keep sending data
@@ -129,6 +141,44 @@ NO_COOLDOWN_RULES = ("leak", "fan_not_responding")
 FAN_RESPONSE_TIMEOUT_SECS = 5
 FAN_RETRY_SECS = 5
 FAN_OFF_DELAY_SECS = 10
+
+
+class LimitSpec(NamedTuple):
+    """A limit that can be changed in the dashboard's Settings tab."""
+
+    label: str
+    unit: str
+    default: float
+    low: float
+    high: float
+    step: float
+    note: str
+
+
+# The defaults are the constants above. Changed values are kept in the database.
+LIMITS = {
+    "warning_margin": LimitSpec(
+        "Temperature warning, below the setpoint by", "°C", WARNING_MARGIN, 0.5, 10, 0.5,
+        f"Clears {WARNING_GAP:g} °C lower",
+    ),
+    "rate_limit": LimitSpec(
+        f"Fast rise warning, within {RATE_WINDOW_SECS} s", "°C", RATE_LIMIT, 0.5, 10, 0.5,
+        "Clears below half this value",
+    ),
+    "hum_low": LimitSpec("Humidity warning below", "%", HUM_LOW, 0, 90, 1, f"Clears {HUM_GAP:g} % higher"),
+    "hum_high": LimitSpec("Humidity warning above", "%", HUM_HIGH, 10, 100, 1, f"Clears {HUM_GAP:g} % lower"),
+    "power_warn": LimitSpec("Power warning above", "W", POWER_WARN_W, 200, 5000, 50, f"Clears {POWER_GAP_W:g} W lower"),
+    "fan_timeout": LimitSpec(
+        "Fan must answer within", "s", FAN_RESPONSE_TIMEOUT_SECS, 2, 60, 1, "Otherwise a fan_not_responding alarm"
+    ),
+    "fan_off_delay": LimitSpec(
+        "Fan keeps running after the alarm for", "s", FAN_OFF_DELAY_SECS, 0, 300, 5, "Automatic cooling only"
+    ),
+    "cooldown": LimitSpec(
+        "Wait before an alert can repeat", "s", ALERT_COOLDOWN_SECS, 0, 600, 5,
+        "Not used for leak and fan_not_responding",
+    ),
+}
 
 # --- Dashboard --------------------------------------------------------------
 CHART_WINDOW_SECS = 300

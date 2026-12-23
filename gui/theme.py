@@ -24,8 +24,8 @@ QFrame#panel QPushButton, QPushButton {{
     background: #313a4b; border: 1px solid #46516a; border-radius: 5px; padding: 6px 12px; }}
 QFrame#panel QPushButton:hover, QPushButton:hover {{ background: #3c475c; }}
 QFrame#panel QPushButton:disabled, QPushButton:disabled {{ color: #6b7689; background: #242b38; }}
-QComboBox, QDateTimeEdit {{ background: #262d3b; border: 1px solid #46516a; border-radius: 5px; padding: 4px 8px; }}
-QDateTimeEdit:disabled {{ color: #6b7689; }}
+QComboBox, QDateTimeEdit, QFrame#panel QDoubleSpinBox {{ background: #262d3b; border: 1px solid #46516a; border-radius: 5px; padding: 4px 8px; }}
+QDateTimeEdit:disabled, QFrame#panel QDoubleSpinBox:disabled {{ color: #6b7689; }}
 QTableWidget {{ background: {SURFACE}; alternate-background-color: #232a38; gridline-color: #2c3546;
     border: none; selection-background-color: #34507d; selection-color: {TEXT}; }}
 QHeaderView::section {{ background: #262d3b; color: {MUTED}; border: none; padding: 6px; }}

@@ -12,6 +12,7 @@ from datetime import datetime, timezone
 from functools import partial
 from typing import Any, Callable
 
+from common.limits import Limits, check_limits, default_limits
 from common.mqtt_base import now_iso, publish_json, start_client
 from config import config
 from data_manager.rules import ACKED, ACTIVE, Action, AlertAction, FanCommand, RuleEngine
@@ -63,7 +64,9 @@ class DataManager:
         self.inbox: queue.Queue[tuple[str, Any, bool]] = queue.Queue()
         self.db = db_helper.connect()
         db_helper.init_db(self.db)
-        self.engine = RuleEngine(db_helper.query_next_alert_id(self.db), self._load_open_alerts())
+        self.engine = RuleEngine(
+            db_helper.query_next_alert_id(self.db), self._load_open_alerts(), self._load_limits()
+        )
         self.routes = self._build_routes()
         self.client = None
         self.connected = False
@@ -80,12 +83,21 @@ class DataManager:
             for r in rows
         ]
 
+    def _load_limits(self) -> Limits:
+        """The defaults, with the values that were changed in the Settings tab."""
+        try:
+            return check_limits({**default_limits(), **db_helper.query_settings(self.db)})
+        except ValueError as error:
+            log.warning("Stored settings are not valid, using the defaults: %s", error)
+            return default_limits()
+
     def _build_routes(self) -> dict[str, Callable[[Any, bool], None]]:
         """Map each topic to its handler."""
         routes: dict[str, Callable[[Any, bool], None]] = {
             CONNECTION: self.on_connection,
             config.topic_leak(): self.on_leak,
             config.topic_ack(): self.on_ack,
+            config.topic_settings_set(): self.on_settings,
         }
         for rack in config.RACKS:
             routes[config.topic_env(rack)] = partial(self.on_env, rack)
@@ -198,6 +210,7 @@ class DataManager:
         if up:
             self.engine.on_reconnected(now)
             self.next_tick = now + 1  # let the retained messages arrive first
+            self.publish_limits()
             if not self.announced:
                 self.announced = True
                 self.perform([self.engine.manager_started()])
@@ -266,6 +279,24 @@ class DataManager:
         source = get_choice(payload, "source", ("button", "gui"))
         if not retained:
             self.perform(self.engine.on_ack(alert_id, source, time.monotonic()))
+
+    def on_settings(self, payload: Any, retained: bool) -> None:
+        """Check, store and apply new limits, then tell everyone what is in use."""
+        changes = {key: value for key, value in require_dict(payload).items() if key != "timestamp"}
+        if retained:
+            return
+        try:
+            limits = check_limits({**self.engine.limits, **changes})
+        except ValueError as error:
+            raise BadMessage(str(error)) from None
+        defaults = default_limits()
+        changed = {name: value for name, value in limits.items() if value != defaults[name]}
+        self.save(db_helper.replace_settings, changed, now_iso())
+        self.perform(self.engine.on_limits(limits))
+        self.publish_limits()
+
+    def publish_limits(self) -> None:
+        publish_json(self.client, config.topic_settings_current(), self.engine.limits, retain=True)
 
     # --- Storage helpers ----------------------------------------------------
     def store_readings(

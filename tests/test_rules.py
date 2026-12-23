@@ -4,6 +4,7 @@ Run from the project root: python -m pytest
 """
 import pytest
 
+from common.limits import check_limits, default_limits
 from config import config
 from data_manager.rules import ACKED, ACTIVE, CLEARED, AlertAction, FanCommand, RuleEngine
 
@@ -356,3 +357,48 @@ def test_automatic_fan_left_on_by_a_restart_is_switched_off(engine):
     engine.on_temp(RACK, 22, 1)
     assert commands(engine.tick(9)) == []
     assert commands(engine.tick(10)) == [OFF]
+
+
+# --- Changeable limits ------------------------------------------------------
+def limits_with(**changes):
+    return check_limits({**default_limits(), **changes})
+
+
+def test_new_limits_apply_from_the_next_reading(engine):
+    assert engine.on_power(RACK, 1000, 0) == []
+    (info,) = engine.on_limits(limits_with(power_warn=900))
+    assert (info.rule, info.level) == ("settings_changed", "INFO")
+    assert info.message == "Power warning above: 1200 → 900 W"
+    assert changes(engine.on_power(RACK, 1000, 1), "power") == [ACTIVE]
+    assert engine.on_power(RACK, 850, 2) == []  # the hysteresis gap moves with the limit
+    assert changes(engine.on_power(RACK, 799, 3), "power") == [CLEARED]
+
+
+def test_unchanged_limits_give_no_event(engine):
+    assert engine.on_limits(default_limits()) == []
+
+
+def test_each_limit_is_used():
+    engine = RuleEngine(limits=limits_with(
+        warning_margin=4, rate_limit=1, hum_low=30, hum_high=50, fan_timeout=8, fan_off_delay=20, cooldown=0))
+    assert changes(engine.on_temp(RACK, 23.1, 0), "temp_warning") == [ACTIVE]
+    assert changes(engine.on_temp(RACK, 24.2, 1), "temp_rate") == [ACTIVE]
+    assert changes(engine.on_humidity(RACK, 51, 1), "humidity") == [ACTIVE]
+    assert changes(engine.on_humidity(RACK, 48, 2), "humidity") == [CLEARED]
+    assert changes(engine.on_humidity(RACK, 29, 3), "humidity") == [ACTIVE]  # no cooldown
+    start_alarm(engine, 10)
+    assert changes(engine.tick(17.9), "fan_not_responding") == []
+    assert changes(engine.tick(18), "fan_not_responding") == [ACTIVE]
+    engine.on_fan_status(RACK, "ON", "auto", 19)
+    end_alarm(engine, 20)
+    assert commands(engine.tick(39)) == []
+    assert commands(engine.tick(40)) == [OFF]
+
+
+@pytest.mark.parametrize("wrong", [
+    {"power_warn": 0}, {"power_warn": "900"}, {"power_warn": True}, {"power_warn": float("nan")},
+    {"power_warn": None}, {"no_such_limit": 1}, {"hum_low": 50, "hum_high": 52},
+])
+def test_invalid_limits_are_rejected(wrong):
+    with pytest.raises(ValueError):
+        limits_with(**wrong)

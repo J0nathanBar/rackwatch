@@ -133,11 +133,13 @@ All payloads are JSON, sent with QoS 1. DM is the data manager.
 | `rackwatch/alerts/warning` | DM | GUI | no | same, `"level":"WARNING"` |
 | `rackwatch/alerts/alarm` | DM | GUI, ack_button | no | same, `"level":"ALARM"` |
 | `rackwatch/alerts/ack` | ack_button, GUI | DM | no | `{"id":17,"source":"button","timestamp":"..."}` |
+| `rackwatch/settings/set` | GUI | DM | no | `{"power_warn":1000,"timestamp":"..."}` |
+| `rackwatch/settings/current` | DM | GUI | yes | `{"power_warn":1000,"cooldown":30,...,"timestamp":"..."}` |
 | `rackwatch/devices/<device_id>/status` | every emulator | DM, GUI | yes | `"online"` / `"offline"` (offline through the Last Will) |
 
 ## Rules
 
-SP is the rack's setpoint, 27 °C by default. All limits are in [config/config.py](config/config.py).
+SP is the rack's setpoint, 27 °C by default. The table shows the default limits. They can be changed in the dashboard's **Settings** tab; the defaults are in [config/config.py](config/config.py).
 
 | Rule | Level | Raised when | Ends when |
 |---|---|---|---|
@@ -155,6 +157,12 @@ SP is the rack's setpoint, 27 °C by default. All limits are in [config/config.p
 - **Automatic cooling:** a temperature alarm switches the fan ON. It goes OFF 10 s after the alarm clears.
 - **Manual control wins:** a fan switched OFF by hand during an alarm stays OFF until that alarm clears. A fan started by hand is never switched off automatically.
 
+## Changing the limits
+
+Open the **Settings** tab, change a value and press **Save**. The data manager checks the new limits, applies them from the next reading on, and stores them in the database, so they survive a restart. "Fill in defaults" followed by **Save** goes back to the original values.
+
+A quick way to see it: set "Humidity warning above" to 35 %. The emulated humidity is about 41 %, so a WARNING appears within seconds.
+
 ## Database
 
 | Table | Content |
@@ -163,10 +171,11 @@ SP is the rack's setpoint, 27 °C by default. All limits are in [config/config.p
 | `actuator_log` | fan state changes and setpoint changes, with their source |
 | `alerts` | every alert, with the times it was raised, acknowledged and cleared |
 | `devices` | last known status of each device |
+| `settings` | limits changed in the Settings tab |
 
 ## Demo script
 
-About 3 minutes. Before recording, press "Reset to default" on the knob for each rack that was changed earlier, because setpoints are kept by the broker.
+About 3 minutes. Before recording, press "Reset to default" on the knob for each rack that was changed earlier, because setpoints are kept by the broker. If you changed limits in the Settings tab, go back to the defaults there too.
 
 | # | Do this | What to show |
 |---|---|---|
@@ -189,6 +198,7 @@ In step 3, press **Normal** soon after the alarm clears. In Heat-up mode the tem
 rackwatch/
 ├── config/config.py              all constants
 ├── common/mqtt_base.py           MQTT client, publish_json, safe decode
+├── common/limits.py             changeable limits
 ├── common/qt_bridge.py           MQTT callbacks → Qt signals
 ├── database/db_helper.py         tables, inserts, queries
 ├── data_manager/data_manager.py  MQTT ↔ rules ↔ DB
@@ -198,6 +208,7 @@ rackwatch/
 ├── gui/dashboard.py              main window, status window, fan control
 ├── gui/widgets.py                tiles, chart, tables
 ├── gui/history_tab.py            history from SQLite
+├── gui/settings_tab.py          change the limits
 ├── gui/theme.py                  colors and stylesheet
 ├── tests/test_rules.py           rule engine tests
 ├── start_all.bat  stop_all.bat

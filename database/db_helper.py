@@ -47,6 +47,13 @@ CREATE TABLE IF NOT EXISTS devices (
     status    TEXT NOT NULL,
     last_seen TEXT
 );
+
+-- Only limits that differ from the defaults in config.py
+CREATE TABLE IF NOT EXISTS settings (
+    name       TEXT PRIMARY KEY,
+    value      REAL NOT NULL,
+    updated_at TEXT NOT NULL
+);
 """
 
 
@@ -125,6 +132,27 @@ def mark_alert_acked(conn: sqlite3.Connection, alert_id: int, acked_at: str, ack
 
 def mark_alert_cleared(conn: sqlite3.Connection, alert_id: int, cleared_at: str) -> None:
     conn.execute("UPDATE alerts SET state = 'CLEARED', cleared_at = ? WHERE id = ?", (cleared_at, alert_id))
+
+
+def replace_settings(conn: sqlite3.Connection, values: dict[str, float], updated_at: str) -> None:
+    """Store exactly these settings, all or nothing. An unchanged value keeps its time."""
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        stored = query_settings(conn)
+        for name in stored.keys() - values.keys():
+            conn.execute("DELETE FROM settings WHERE name = ?", (name,))
+        for name, value in values.items():
+            if stored.get(name) != value:
+                conn.execute("INSERT OR REPLACE INTO settings VALUES (?, ?, ?)", (name, value, updated_at))
+        conn.execute("COMMIT")
+    except sqlite3.Error:
+        if conn.in_transaction:
+            conn.execute("ROLLBACK")
+        raise
+
+
+def query_settings(conn: sqlite3.Connection) -> dict[str, float]:
+    return {row["name"]: row["value"] for row in conn.execute("SELECT name, value FROM settings")}
 
 
 def query_open_alerts(conn: sqlite3.Connection) -> list[sqlite3.Row]:

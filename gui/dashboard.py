@@ -1,4 +1,4 @@
-"""Main dashboard: live tiles, chart, alert status window, fan control and history.
+"""Main dashboard: live tiles, chart, alert status window, fan control, history and settings.
 
 Run: python -m gui.dashboard
 """
@@ -18,11 +18,13 @@ from PyQt5.QtWidgets import (
     QTabWidget, QVBoxLayout, QWidget,
 )
 
+from common.limits import Limits
 from common.qt_bridge import MqttBridge
 from config import config
 from database import db_helper
 from gui import theme
 from gui.history_tab import HistoryTab
+from gui.settings_tab import SettingsTab
 from gui.widgets import RackTile, RoomBanner, TimeChart, fill_row, local_time, make_table, to_epoch
 
 log = logging.getLogger("dashboard")
@@ -187,6 +189,7 @@ class Dashboard(QMainWindow):
         self.fans = FanPanel(self.send_fan_command)
         self.alerts = AlertPanel(self.send_ack)
         self.history = HistoryTab()
+        self.settings = SettingsTab(self.send_limits)
         self.connection_label = QLabel()
         self._build_layout()
 
@@ -225,13 +228,17 @@ class Dashboard(QMainWindow):
         self.tabs = QTabWidget()
         self.tabs.addTab(live, "Live")
         self.tabs.addTab(self.history, "History")
+        self.tabs.addTab(self.settings, "Settings")
         self.tabs.currentChanged.connect(self.tab_changed)
         self.setCentralWidget(self.tabs)
         self.statusBar().addWidget(self.connection_label)
 
     def _build_routes(self) -> dict[str, Callable[[Any], None]]:
         """Map each topic to its handler."""
-        routes: dict[str, Callable[[Any], None]] = {config.topic_leak(): self.on_leak}
+        routes: dict[str, Callable[[Any], None]] = {
+            config.topic_leak(): self.on_leak,
+            config.topic_settings_current(): self.settings.show_limits,
+        }
         for level in LEVELS:
             routes[config.topic_alert(level)] = self.on_alert
         for rack in config.RACKS:
@@ -295,12 +302,16 @@ class Dashboard(QMainWindow):
     def send_ack(self, alert_id: int) -> None:
         self.mqtt.publish(config.topic_ack(), {"id": alert_id, "source": "gui"})
 
+    def send_limits(self, limits: Limits) -> None:
+        self.mqtt.publish(config.topic_settings_set(), limits)
+
     # --- Display ------------------------------------------------------------
     def show_connection(self, connected: bool) -> None:
         state, color = ("connected", theme.LEVEL_COLORS["OK"]) if connected else ("disconnected", "#e5626a")
         self.connection_label.setText(f"●  Broker {config.BROKER_HOST}:{config.BROKER_PORT} {state}")
         self.connection_label.setStyleSheet(f"color: {color}; padding: 3px 8px;")
         self.fans.set_enabled(connected)
+        self.settings.set_connected(connected)
         self.alerts.ack_button.setEnabled(connected)
         if connected:
             # Give the subscription a moment, then fetch what was published before it

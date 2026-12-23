@@ -7,6 +7,7 @@ from collections import defaultdict, deque
 from dataclasses import dataclass, replace
 from typing import Iterable, Optional, Union
 
+from common.limits import Limits, default_limits, describe_changes
 from config import config
 
 INFO, WARNING, ALARM = "INFO", "WARNING", "ALARM"
@@ -54,7 +55,10 @@ class Fan:
 class RuleEngine:
     """Holds the state of all rules. Every on_* method returns the actions to take."""
 
-    def __init__(self, next_id: int = 1, open_alerts: Iterable[AlertAction] = ()):
+    def __init__(
+        self, next_id: int = 1, open_alerts: Iterable[AlertAction] = (), limits: Optional[Limits] = None
+    ):
+        self.limits = limits or default_limits()
         self._next_id = next_id
         self._open = {(alert.rack, alert.rule): alert for alert in open_alerts}
         # Conditions that hold right now. One may have no open alert during a cooldown.
@@ -75,21 +79,26 @@ class RuleEngine:
         return self._check_rate(rack, temp, now) + self._check_temp(rack, now)
 
     def on_humidity(self, rack: str, hum: float, now: float) -> list[Action]:
-        if (rack, "humidity") in self._conditions:
-            bad = not config.HUM_CLEAR_LOW <= hum <= config.HUM_CLEAR_HIGH
-        else:
-            bad = not config.HUM_LOW <= hum <= config.HUM_HIGH
-        message = f"Humidity {hum:.1f}% is outside {config.HUM_LOW:g}-{config.HUM_HIGH:g}%"
+        low, high = self.limits["hum_low"], self.limits["hum_high"]
+        gap = config.HUM_GAP if (rack, "humidity") in self._conditions else 0
+        bad = not low + gap <= hum <= high - gap
+        message = f"Humidity {hum:.1f}% is outside {low:g}-{high:g}%"
         return self._update(rack, "humidity", WARNING, bad, message, now)
 
     def on_power(self, rack: str, watts: float, now: float) -> list[Action]:
-        message = f"Power {watts:.0f} W is above {config.POWER_WARN_W} W"
-        return self._check_high(
-            rack, "power", WARNING, watts, config.POWER_WARN_W, config.POWER_CLEAR_W, message, now
-        )
+        limit = self.limits["power_warn"]
+        message = f"Power {watts:.0f} W is above {limit:g} W"
+        return self._check_high(rack, "power", WARNING, watts, limit, limit - config.POWER_GAP_W, message, now)
 
     def on_leak(self, wet: bool, now: float) -> list[Action]:
         return self._update(config.ROOM, "leak", ALARM, wet, "Water detected on the floor", now)
+
+    # --- Settings -----------------------------------------------------------
+    def on_limits(self, limits: Limits) -> list[Action]:
+        """Use new limits from the next reading on."""
+        changes = describe_changes(self.limits, limits)
+        self.limits = limits
+        return [self._info("settings_changed", config.ROOM, changes)] if changes else []
 
     # --- Setpoint and fan events --------------------------------------------
     def on_setpoint(self, rack: str, value: float, now: float, retained: bool = False) -> list[Action]:
@@ -168,13 +177,13 @@ class RuleEngine:
     # --- Temperature rules --------------------------------------------------
     def _check_temp(self, rack: str, now: float) -> list[Action]:
         temp, setpoint = self._temps[rack], self._setpoints[rack]
-        warn_at = setpoint - config.WARNING_MARGIN
+        warn_at = setpoint - self.limits["warning_margin"]
         actions = self._check_high(
-            rack, "temp_warning", WARNING, temp, warn_at, setpoint - config.WARNING_CLEAR_MARGIN,
+            rack, "temp_warning", WARNING, temp, warn_at, warn_at - config.WARNING_GAP,
             f"Temperature {temp:.2f} °C is above {warn_at:.1f} °C, close to the setpoint", now,
         )
         actions += self._check_high(
-            rack, "temp_alarm", ALARM, temp, setpoint, setpoint - config.ALARM_CLEAR_MARGIN,
+            rack, "temp_alarm", ALARM, temp, setpoint, setpoint - config.ALARM_GAP,
             f"Temperature {temp:.2f} °C is above the setpoint {setpoint:.1f} °C", now,
         )
         return actions + self._control_fan(rack, now)
@@ -186,8 +195,9 @@ class RuleEngine:
             history.popleft()
         rise = temp - min(value for _, value in history)
         message = f"Temperature rose {rise:.2f} °C within {config.RATE_WINDOW_SECS} s"
+        limit = self.limits["rate_limit"]
         return self._check_high(
-            rack, "temp_rate", WARNING, rise, config.RATE_LIMIT, config.RATE_CLEAR, message, now
+            rack, "temp_rate", WARNING, rise, limit, limit * config.RATE_CLEAR_FACTOR, message, now
         )
 
     # --- Automatic cooling --------------------------------------------------
@@ -217,7 +227,7 @@ class RuleEngine:
             if not (running and fan.source == "auto"):
                 fan.off_due = None
             elif fan.off_due is None:
-                fan.off_due = now + config.FAN_OFF_DELAY_SECS
+                fan.off_due = now + self.limits["fan_off_delay"]
             elif now >= fan.off_due:
                 fan.off_due = now + config.FAN_RETRY_SECS  # repeat if the fan ignores it
                 actions.append(FanCommand(rack, "OFF"))
@@ -227,10 +237,10 @@ class RuleEngine:
         else:
             # An alert reloaded after a restart stays open while the fan is still not answering
             failed = (
-                now - fan.waiting_since >= config.FAN_RESPONSE_TIMEOUT_SECS
+                now - fan.waiting_since >= self.limits["fan_timeout"]
                 or (rack, "fan_not_responding") in self._conditions
             )
-        message = f"No answer from the fan {config.FAN_RESPONSE_TIMEOUT_SECS} s after an automatic ON"
+        message = f"No answer from the fan {self.limits['fan_timeout']:g} s after an automatic ON"
         return actions + self._update(rack, "fan_not_responding", ALARM, failed, message, now)
 
     # --- Device helpers -----------------------------------------------------
@@ -284,7 +294,7 @@ class RuleEngine:
     def _clear(self, key: Key, now: float) -> list[Action]:
         alert = self._open.pop(key)
         if alert.rule not in config.NO_COOLDOWN_RULES:
-            self._cooldown_until[key] = now + config.ALERT_COOLDOWN_SECS
+            self._cooldown_until[key] = now + self.limits["cooldown"]
         return [replace(alert, state=CLEARED)]
 
     def _info(self, rule: str, rack: str, message: str) -> AlertAction:
