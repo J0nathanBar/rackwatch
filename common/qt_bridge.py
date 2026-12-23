@@ -29,6 +29,12 @@ class MqttBridge(QObject):
             device_id=self._device_id,
         )
 
+    def stop(self) -> None:
+        """Disconnect cleanly and end the network thread."""
+        if self._client:
+            self._client.disconnect()
+            self._client.loop_stop()
+
     def publish(self, topic: str, payload: Any, retain: bool = False) -> None:
         if self._client:
             publish_json(self._client, topic, payload, retain)
