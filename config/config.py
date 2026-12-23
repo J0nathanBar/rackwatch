@@ -105,5 +105,34 @@ SETPOINT_MIN, SETPOINT_MAX = 18.0, 35.0
 SETPOINT_STEP = 0.5
 SETTLE_MS = 300  # a dial or slider publishes after being still this long
 
+# --- Rules ------------------------------------------------------------------
+WARNING_MARGIN = 2.0  # temp_warning: above setpoint - 2, until below setpoint - 3
+WARNING_CLEAR_MARGIN = 3.0
+ALARM_CLEAR_MARGIN = 1.0  # temp_alarm: above setpoint, until below setpoint - 1
+
+RATE_WINDOW_SECS = 60
+RATE_LIMIT = 2.0  # degrees C of rise within the window
+RATE_CLEAR = 1.0
+
+HUM_LOW, HUM_HIGH = 20.0, 60.0
+HUM_CLEAR_LOW, HUM_CLEAR_HIGH = 22.0, 58.0
+
+POWER_WARN_W = 1200
+POWER_CLEAR_W = 1100
+
+NO_DATA_SECS = 3 * SENSOR_INTERVAL
+PERIODIC_TYPES = ("dht", "power", "leak")  # device types that must keep sending data
+
+ALERT_COOLDOWN_SECS = 30
+NO_COOLDOWN_RULES = ("leak", "fan_not_responding")
+
+FAN_RESPONSE_TIMEOUT_SECS = 5
+FAN_RETRY_SECS = 5
+FAN_OFF_DELAY_SECS = 10
+
+# --- Dashboard --------------------------------------------------------------
+CHART_WINDOW_SECS = 300
+MAX_ALERT_ROWS = 500  # finished alerts beyond this leave the status window
+
 # --- Database ---------------------------------------------------------------
 DB_PATH = Path(__file__).resolve().parent.parent / "database" / "rackwatch.db"

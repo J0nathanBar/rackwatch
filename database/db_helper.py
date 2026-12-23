@@ -108,6 +108,49 @@ def upsert_device(
     )
 
 
+def insert_alert(
+    conn: sqlite3.Connection, alert_id: int, created_at: str, level: str, rule: str, rack: str, message: str, state: str
+) -> None:
+    conn.execute(
+        "INSERT INTO alerts (id, created_at, level, rule, rack, message, state) VALUES (?, ?, ?, ?, ?, ?, ?)",
+        (alert_id, created_at, level, rule, rack, message, state),
+    )
+
+
+def mark_alert_acked(conn: sqlite3.Connection, alert_id: int, acked_at: str, acked_by: str) -> None:
+    conn.execute(
+        "UPDATE alerts SET state = 'ACKED', acked_at = ?, acked_by = ? WHERE id = ?", (acked_at, acked_by, alert_id)
+    )
+
+
+def mark_alert_cleared(conn: sqlite3.Connection, alert_id: int, cleared_at: str) -> None:
+    conn.execute("UPDATE alerts SET state = 'CLEARED', cleared_at = ? WHERE id = ?", (cleared_at, alert_id))
+
+
+def query_open_alerts(conn: sqlite3.Connection) -> list[sqlite3.Row]:
+    """Warnings and alarms that are not cleared yet, oldest first."""
+    return conn.execute(
+        "SELECT * FROM alerts WHERE level != 'INFO' AND state != 'CLEARED' ORDER BY id"
+    ).fetchall()
+
+
+def query_alerts(conn: sqlite3.Connection, rack: Optional[str], start: str, end: str) -> list[sqlite3.Row]:
+    """Alerts raised between two UTC ISO timestamps, newest first. rack=None means everywhere."""
+    return conn.execute(
+        "SELECT * FROM alerts WHERE (? IS NULL OR rack = ?) AND created_at BETWEEN ? AND ? ORDER BY id DESC",
+        (rack, rack, start, end),
+    ).fetchall()
+
+
+def query_alerts_by_id(conn: sqlite3.Connection, alert_ids: list[int]) -> list[sqlite3.Row]:
+    marks = ",".join("?" * len(alert_ids))
+    return conn.execute(f"SELECT * FROM alerts WHERE id IN ({marks})", alert_ids).fetchall()
+
+
+def query_next_alert_id(conn: sqlite3.Connection) -> int:
+    return conn.execute("SELECT COALESCE(MAX(id), 0) + 1 FROM alerts").fetchone()[0]
+
+
 def query_readings(
     conn: sqlite3.Connection, rack: str, metric: str, start: str, end: str
 ) -> list[sqlite3.Row]:
