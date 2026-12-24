@@ -22,22 +22,14 @@ A public broker is open to everyone, so also change `TOPIC_PREFIX` to something 
 **2. Python packages.** On Windows, in the project folder:
 
 ```powershell
-py -3.11 -m venv .venv
+py  -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
 ```
 
-<details>
-<summary>If pip fails with CERTIFICATE_VERIFY_FAILED</summary>
 
-Some antivirus programs scan HTTPS traffic with their own certificate. Windows trusts it, but older versions of pip do not look there. If a newer Python is installed as well, its pip can do the installation:
-
-```powershell
-py -3.14 -m pip --python ".\.venv\Scripts\python.exe" install -r requirements.txt
-```
 
 </details>
 
-PyQt5 is pinned to 5.15.11 because 5.15.12 crashed at startup on the development machine.
 
 ## Running
 
